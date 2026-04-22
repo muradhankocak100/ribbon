@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Ribbon PitchBend</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #111;
+    color: #fff;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 20px;
+    gap: 20px;
+    min-height: 100vh;
+  }
+
+  h1 { font-size: 1.4rem; color: #00e5c8; }
+
+  #status {
+    font-size: 0.9rem;
+    padding: 8px 20px;
+    border-radius: 20px;
+    background: #222;
+    border: 1px solid #444;
+  }
+  #status.ok { border-color: #00e5c8; color: #00e5c8; }
+  #status.err { border-color: #f55; color: #f55; }
+
+  /* RIBBON */
+  #ribbon {
+    width: 100%;
+    max-width: 600px;
+    height: 120px;
+    background: #1a1a1a;
+    border: 2px solid #333;
+    border-radius: 16px;
+    position: relative;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  /* merkez çizgisi */
+  #ribbon::after {
+    content: '';
+    position: absolute;
+    left: 50%; top: 10%; bottom: 10%;
+    width: 2px;
+    background: #333;
+    transform: translateX(-50%);
+  }
+
+  #ribbon-fill-left {
+    position: absolute;
+    top: 0; bottom: 0;
+    right: 50%;
+    background: rgba(0, 153, 255, 0.3);
+    pointer-events: none;
+    width: 0;
+  }
+  #ribbon-fill-right {
+    position: absolute;
+    top: 0; bottom: 0;
+    left: 50%;
+    background: rgba(0, 229, 200, 0.3);
+    pointer-events: none;
+    width: 0;
+  }
+
+  #ribbon-cursor {
+    position: absolute;
+    top: 10%; bottom: 10%;
+    width: 5px;
+    background: #fff;
+    border-radius: 3px;
+    box-shadow: 0 0 12px #fff;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    display: none;
+  }
+
+  #ribbon-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #444;
+    font-size: 0.85rem;
+    letter-spacing: 2px;
+    pointer-events: none;
+  }
+
+  /* DEĞER GÖSTERGESİ */
+  #pb-display {
+    font-size: 2.5rem;
+    font-weight: bold;
+    color: #00e5c8;
+    font-family: monospace;
+    min-width: 120px;
+    text-align: center;
+  }
+
+  /* AYARLAR */
+  .settings {
+    width: 100%;
+    max-width: 600px;
+    background: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 12px;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .setting-row label {
+    font-size: 0.85rem;
+    color: #aaa;
+    width: 130px;
+    flex-shrink: 0;
+  }
+  .setting-row input[type=range] {
+    flex: 1;
+    accent-color: #00e5c8;
+  }
+  .setting-row span {
+    font-family: monospace;
+    font-size: 0.9rem;
+    color: #00e5c8;
+    width: 40px;
+    text-align: right;
+  }
+
+  /* KANAL */
+  .ch-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ch-btn {
+    padding: 6px 14px;
+    border-radius: 8px;
+    background: #222;
+    border: 1px solid #444;
+    color: #888;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  .ch-btn.on {
+    background: rgba(0,229,200,0.15);
+    border-color: #00e5c8;
+    color: #00e5c8;
+  }
+
+  /* MIDI ÇIKIŞI SEÇİCİ */
+  select {
+    width: 100%;
+    background: #222;
+    border: 1px solid #444;
+    border-radius: 8px;
+    color: #fff;
+    padding: 8px 10px;
+    font-size: 0.9rem;
+    outline: none;
+  }
+
+  /* SIFIRLA */
+  #panic-btn {
+    padding: 12px 40px;
+    background: rgba(255,80,80,0.15);
+    border: 1px solid rgba(255,80,80,0.5);
+    border-radius: 10px;
+    color: #f55;
+    font-size: 1rem;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  #panic-btn:active { background: rgba(255,80,80,0.3); }
+
+  .section-title {
+    font-size: 0.7rem;
+    color: #555;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: -4px;
+  }
+</style>
+</head>
+<body>
+
+<h1>🎹 Ribbon Controller</h1>
+
+<div id="status">MIDI bekleniyor...</div>
+
+<!-- MOD SEÇİCİ -->
+<div style="display:flex;gap:10px;width:100%;max-width:600px;">
+  <div class="ch-btn on" id="tab-pb" onclick="setMode('pb')" style="flex:1;text-align:center;padding:10px;">🎵 PitchBend</div>
+  <div class="ch-btn" id="tab-cc1" onclick="setMode('cc1')" style="flex:1;text-align:center;padding:10px;">🎛 CC1 Modülasyon</div>
+</div>
+
+<!-- RIBBON ŞERİDİ -->
+<div id="ribbon"
+  onmousedown="start(event)" onmousemove="move(event)" onmouseup="end()" onmouseleave="end()"
+  ontouchstart="start(event)" ontouchmove="move(event)" ontouchend="end()">
+  <div id="ribbon-fill-left"></div>
+  <div id="ribbon-fill-right"></div>
+  <div id="ribbon-cursor"></div>
+  <div id="ribbon-label">← VİBRATO →</div>
+</div>
+
+<!-- DEĞER -->
+<div id="pb-display">0</div>
+
+<!-- AYARLAR -->
+<div class="settings">
+  <div class="section-title">Ayarlar</div>
+
+  <div class="setting-row" id="row-pb-range">
+    <label>Vibrato Aralığı (±st)</label>
+    <input type="range" id="pb-range" min="0.1" max="3" step="0.1" value="1.5" oninput="document.getElementById('pb-range-val').textContent=parseFloat(this.value).toFixed(1)">
+    <span id="pb-range-val">1.5</span>
+  </div>
+
+  <div class="setting-row" id="row-cc1-range" style="display:none;">
+    <label>CC1 Maks Değer</label>
+    <input type="range" id="cc1-max" min="10" max="127" step="1" value="80" oninput="document.getElementById('cc1-max-val').textContent=this.value">
+    <span id="cc1-max-val">80</span>
+  </div>
+
+  <div class="setting-row">
+    <label>Legato (yavaşlık)</label>
+    <input type="range" id="alpha" min="0.01" max="0.3" step="0.01" value="0.06" oninput="document.getElementById('alpha-val').textContent=parseFloat(this.value).toFixed(2)">
+    <span id="alpha-val">0.06</span>
+  </div>
+
+  <div class="setting-row">
+    <label>Dönüş hızı</label>
+    <input type="range" id="return-speed" min="0.01" max="0.2" step="0.01" value="0.04" oninput="document.getElementById('return-speed-val').textContent=parseFloat(this.value).toFixed(2)">
+    <span id="return-speed-val">0.04</span>
+  </div>
+
+  <div class="section-title">MIDI Çıkışı</div>
+  <select id="midi-out-select" onchange="selectOutput()">
+    <option value="">-- Cihaz seç --</option>
+  </select>
+
+  <div class="section-title">MIDI Kanalları (aynı anda gönderilir)</div>
+  <div class="ch-row" id="ch-row"></div>
+</div>
+
+<button id="panic-btn" onclick="panic()">🔴 PitchBend Sıfırla</button>
+
+<script>
+// ── STATE ────────────────────────────────────────────────
+let midiAccess = null;
+let selectedOutput = null;
+let activeChannels = [true, false, false];
+let pressing = false;
+let smoothVal = 0;
+let targetVal = 0;
+let animFrame = null;
+let mode = 'pb'; // 'pb' veya 'cc1'
+
+// ── MOD ──────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('tab-pb').className = 'ch-btn' + (m === 'pb' ? ' on' : '');
+  document.getElementById('tab-cc1').className = 'ch-btn' + (m === 'cc1' ? ' on' : '');
+  document.getElementById('row-pb-range').style.display = m === 'pb' ? 'flex' : 'none';
+  document.getElementById('row-cc1-range').style.display = m === 'cc1' ? 'flex' : 'none';
+  // CC1 modunda sol=0, sağ=max; PB modunda merkez=0
+  document.getElementById('ribbon-label').textContent = m === 'pb' ? '← VİBRATO →' : '← CC1 MODÜLASYON →';
+  // Sıfırla
+  smoothVal = 0; targetVal = 0;
+  if (m === 'pb') { sendPB(0); }
+  else { sendCC1(0); }
+  document.getElementById('pb-display').textContent = '0';
+}
+
+// ── MIDI ─────────────────────────────────────────────────
+navigator.requestMIDIAccess({ sysex: false }).then(access => {
+  midiAccess = access;
+  midiAccess.onstatechange = refreshOutputs;
+  refreshOutputs();
+}).catch(err => {
+  setStatus('MIDI izni reddedildi: ' + err.message, false);
+});
+
+function refreshOutputs() {
+  const sel = document.getElementById('midi-out-select');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">-- Cihaz seç --</option>';
+  midiAccess.outputs.forEach((out, id) => {
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = out.name;
+    sel.appendChild(opt);
+  });
+  // önceki seçimi koru
+  if (prev) sel.value = prev;
+  selectOutput();
+
+  if (midiAccess.outputs.size > 0) {
+    setStatus('✅ MIDI hazır — cihaz seç', true);
+  } else {
+    setStatus('⚠️ MIDI cihazı bulunamadı', false);
+  }
+}
+
+function selectOutput() {
+  const sel = document.getElementById('midi-out-select');
+  const id = sel.value;
+  selectedOutput = id ? midiAccess.outputs.get(id) : null;
+  if (selectedOutput) {
+    setStatus('✅ ' + selectedOutput.name, true);
+    panic(); // bağlanınca sıfırla
+  }
+}
+
+function setStatus(msg, ok) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = ok ? 'ok' : 'err';
+}
+
+// ── KANALLAR ─────────────────────────────────────────────
+(function buildChannels() {
+  const row = document.getElementById('ch-row');
+  [1,2,3].forEach((ch, i) => {
+    const btn = document.createElement('div');
+    btn.className = 'ch-btn' + (activeChannels[i] ? ' on' : '');
+    btn.textContent = 'Kanal ' + ch;
+    btn.onclick = () => {
+      activeChannels[i] = !activeChannels[i];
+      btn.className = 'ch-btn' + (activeChannels[i] ? ' on' : '');
+    };
+    row.appendChild(btn);
+  });
+})();
+
+// ── RİBON ────────────────────────────────────────────────
+function getPos(e) {
+  const rect = document.getElementById('ribbon').getBoundingClientRect();
+  const x = e.touches ? e.touches[0].clientX : e.clientX;
+  return Math.max(0, Math.min(1, (x - rect.left) / rect.width));
+}
+
+function start(e) {
+  e.preventDefault();
+  pressing = true;
+  document.getElementById('ribbon-cursor').style.display = 'block';
+  document.getElementById('ribbon-label').style.display = 'none';
+  updateTarget(getPos(e));
+  if (!animFrame) loop();
+}
+
+function move(e) {
+  e.preventDefault();
+  if (!pressing) return;
+  updateTarget(getPos(e));
+}
+
+function end() {
+  if (!pressing) return;
+  pressing = false;
+  targetVal = 0;
+  document.getElementById('ribbon-cursor').style.display = 'none';
+  document.getElementById('ribbon-label').style.display = 'flex';
+  updateRibbonUI(mode === 'pb' ? 0.5 : 0);
+  document.getElementById('pb-display').textContent = '0';
+}
+
+function updateTarget(pos) {
+  if (mode === 'pb') {
+    targetVal = (pos * 2) - 1; // -1..+1
+  } else {
+    targetVal = pos; // 0..1
+  }
+  updateRibbonUI(pos);
+}
+
+function updateRibbonUI(pos) {
+  const cursor = document.getElementById('ribbon-cursor');
+  const fillL = document.getElementById('ribbon-fill-left');
+  const fillR = document.getElementById('ribbon-fill-right');
+  cursor.style.left = (pos * 100) + '%';
+
+  if (pos < 0.5) {
+    fillL.style.width = ((0.5 - pos) * 100) + '%';
+    fillR.style.width = '0';
+  } else {
+    fillR.style.width = ((pos - 0.5) * 100) + '%';
+    fillL.style.width = '0';
+  }
+}
+
+// ── SMOOTH LOOP ───────────────────────────────────────────
+function loop() {
+  const alpha = pressing
+    ? parseFloat(document.getElementById('alpha').value)
+    : parseFloat(document.getElementById('return-speed').value);
+
+  smoothVal = alpha * targetVal + (1 - alpha) * smoothVal;
+
+  if (pressing || Math.abs(smoothVal - targetVal) > 0.0005 || Math.abs(smoothVal) > 0.0005) {
+    if (mode === 'pb') {
+      sendPB(smoothVal);
+      const semitones = (smoothVal * parseFloat(document.getElementById('pb-range').value)).toFixed(3);
+      document.getElementById('pb-display').textContent = (smoothVal >= 0 ? '+' : '') + semitones + ' st';
+    } else {
+      sendCC1(smoothVal);
+      const ccVal = Math.round(smoothVal * parseInt(document.getElementById('cc1-max').value));
+      document.getElementById('pb-display').textContent = 'CC1: ' + ccVal;
+    }
+    animFrame = requestAnimationFrame(loop);
+  } else {
+    smoothVal = 0;
+    if (mode === 'pb') sendPB(0); else sendCC1(0);
+    document.getElementById('pb-display').textContent = '0';
+    animFrame = null;
+  }
+}
+
+// ── MIDI GÖNDER ───────────────────────────────────────────
+function sendPB(val) {
+  if (!selectedOutput) return;
+  // val: -1..+1 → 14-bit: 0..16383, merkez=8192
+  const int14 = Math.round(Math.max(-1, Math.min(1, val)) * 8191) + 8192;
+  const lsb = int14 & 0x7F;
+  const msb = (int14 >> 7) & 0x7F;
+  activeChannels.forEach((on, i) => {
+    if (!on) return;
+    try { selectedOutput.send([0xE0 | i, lsb, msb]); } catch(e) {}
+  });
+}
+
+function sendCC1(val) {
+  if (!selectedOutput) return;
+  const ccMax = parseInt(document.getElementById('cc1-max').value);
+  const ccVal = Math.round(Math.max(0, Math.min(1, val)) * ccMax);
+  activeChannels.forEach((on, i) => {
+    if (!on) return;
+    try { selectedOutput.send([0xB0 | i, 1, ccVal]); } catch(e) {}
+  });
+}
+
+function panic() {
+  if (!selectedOutput) return;
+  for (let ch = 0; ch < 16; ch++) {
+    try {
+      selectedOutput.send([0xE0 | ch, 0x00, 0x40]); // PB = 0
+      selectedOutput.send([0xB0 | ch, 1, 0]);        // CC1 = 0
+    } catch(e) {}
+  }
+  smoothVal = 0;
+  targetVal = 0;
+  document.getElementById('pb-display').textContent = '0';
+}
+</script>
+</body>
+</html>
